@@ -1,0 +1,1 @@
+b'{"login": "", "password": "1pqMvAYzhX", "firstName": "Christine"}'
