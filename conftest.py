@@ -3,7 +3,7 @@ import requests
 from data.urls import Urls
 from api.courier_api import CourierAPI
 from api.order_api import OrderAPI
-from generators.data_generators import generate_courier_data
+from generators.data_generators import generate_courier_data, generate_order_data
 from helpers.courier_helpers import register_new_courier_and_return_login_password
 
 
@@ -26,68 +26,64 @@ def new_courier_data():
 
 
 @pytest.fixture
-def created_courier(courier_api):
-    """Создает курьера и возвращает его данные с ID"""
+def courier_credentials(courier_api):
+    """
+    Создает курьера, возвращает его данные и ID.
+    Автоматически удаляет курьера после теста.
+    """
     data = generate_courier_data()
+    
+    # Создание курьера
     response = courier_api.create_courier(
         data["login"],
         data["password"],
         data["firstName"]
     )
     
-    if response.status_code == 201:
-        # Авторизуемся для получения ID
-        login_response = courier_api.login_courier(data["login"], data["password"])
-        if login_response.status_code == 200:
-            courier_id = login_response.json().get("id")
-            data["id"] = courier_id
-            yield data
-            # После теста удаляем курьера
-            courier_api.delete_courier(courier_id)
-        else:
-            yield data
-    else:
-        yield None
-
-
-@pytest.fixture
-def courier_credentials():
-    """Регистрирует нового курьера и возвращает его логин, пароль и ID"""
-    login_pass = register_new_courier_and_return_login_password()
-    if login_pass:
-        courier_api = CourierAPI(Urls.BASE_URL)
-        login_response = courier_api.login_courier(login_pass[0], login_pass[1])
-        if login_response.status_code == 200:
-            courier_id = login_response.json().get("id")
-            return {
-                "login": login_pass[0],
-                "password": login_pass[1],
-                "firstName": login_pass[2],
-                "id": courier_id
-            }
-    return None
+    if response.status_code != 201:
+        raise AssertionError(f"Не удалось создать курьера: {response.text}")
+    
+    # Получение ID через логин
+    login_response = courier_api.login_courier(data["login"], data["password"])
+    if login_response.status_code != 200:
+        raise AssertionError(f"Не удалось авторизовать курьера: {login_response.text}")
+    
+    courier_id = login_response.json().get("id")
+    credentials = {
+        "login": data["login"],
+        "password": data["password"],
+        "firstName": data["firstName"],
+        "id": courier_id
+    }
+    
+    yield credentials
+    
+    # Очистка после теста
+    courier_api.delete_courier(courier_id)
 
 
 @pytest.fixture
 def created_order(order_api):
-    """Создает заказ и возвращает его данные"""
-    from generators.data_generators import generate_order_data
-    
+    """
+    Создает заказ, возвращает его данные.
+    Автоматически отменяет заказ после теста.
+    """
     order_data = generate_order_data()
     response = order_api.create_order(order_data)
     
-    if response.status_code == 201:
-        track = response.json().get("track")
-        order_data["track"] = track
-        yield order_data
-        # После теста отменяем заказ
-        order_api.cancel_order(track)
-    else:
-        yield None
+    if response.status_code != 201:
+        raise AssertionError(f"Не удалось создать заказ: {response.text}")
+    
+    track = response.json().get("track")
+    order_data["track"] = track
+    
+    yield order_data
+    
+    # Очистка после теста
+    order_api.cancel_order(track)
 
 
 @pytest.fixture
 def order_colors(request):
     """Фикстура для параметризации цветов заказа"""
-    colors = getattr(request, 'param', [])
-    return colors
+    return getattr(request, 'param', [])
